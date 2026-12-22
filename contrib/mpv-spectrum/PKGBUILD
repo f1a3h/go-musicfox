@@ -1,0 +1,57 @@
+pkgname=go-musicfox-spectrum
+pkgver=1
+pkgrel=1
+pkgdesc='Musicfox with native mpv spectrum and oscilloscope support'
+arch=(x86_64)
+url='https://github.com/f1a3h/go-musicfox'
+license=('GPL-3.0-only')
+depends=(alsa-lib flac glibc mpv bash git)
+makedepends=(go)
+provides=(musicfox go-musicfox)
+conflicts=(musicfox go-musicfox go-musicfox-bin go-musicfox-git)
+options=(!debug !lto)
+
+# Build the committed tree, including its vendored Go dependencies.
+_repo=${MUSICFOX_REPO:-$(git -C "$startdir" rev-parse --show-toplevel)}
+_commit=$(git -C "$_repo" rev-parse HEAD)
+
+pkgver() {
+    printf 'r%s.g%.12s' "$(git -C "$_repo" rev-list --count "$_commit")" "$_commit"
+}
+
+prepare() {
+    git -C "$_repo" archive --prefix=fox/ "$_commit" > tree.tar
+    bsdtar -xf tree.tar
+    if [[ ! -f /usr/include/ladspa.h ]]; then
+        # Only the header is needed. Verify the archive against pacman's database.
+        local hash url
+        read -r hash url < <(pacman -Sp --print-format '%n %h %l' ladspa | awk '$1=="ladspa"{print $2,$3}')
+        curl -fsSL --retry 2 "$url" -o ladspa.pkg
+        echo "$hash  ladspa.pkg" | sha256sum -c -
+        bsdtar -xf ladspa.pkg usr/include/ladspa.h
+    fi
+}
+
+build() {
+    cd fox
+    cc -O2 -fPIC -shared -I"$srcdir/usr/include" contrib/mpv-spectrum/tap.c -o foxtap.so
+    go build -mod=vendor -trimpath -tags enable_global_hotkey,purego \
+        -ldflags "-X github.com/go-musicfox/go-musicfox/internal/types.AppVersion=$pkgver" \
+        -o musicfox ./cmd
+}
+
+check() {
+    cd fox
+    mkdir -p "$srcdir/test-root"
+    MUSICFOX_ROOT="$srcdir/test-root" MUSICFOX_TEST_TAP="$PWD/foxtap.so" \
+        go test -mod=vendor ./internal/player -run '^TestMPVTapPlayback$' -count=1
+}
+
+package() {
+    cd fox
+    install -Dm755 musicfox "$pkgdir/usr/lib/$pkgname/musicfox"
+    install -Dm755 foxtap.so "$pkgdir/usr/lib/$pkgname/foxtap.so"
+    install -Dm755 contrib/mpv-spectrum/update-musicfox "$pkgdir/usr/bin/update-musicfox"
+    ln -s "../lib/$pkgname/musicfox" "$pkgdir/usr/bin/musicfox"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

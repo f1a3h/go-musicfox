@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=${MUSICFOX_REPO:-"$HOME/Projects/go-musicfox"}
+cd "$repo"
+branch=feature/mpv-spectrum
+if [[ $(git branch --show-current) != "$branch" || -n $(git status --porcelain) ]]; then
+    echo "Expected a clean $branch checkout in $repo" >&2
+    exit 1
+fi
+case ${1:-} in
+    '')
+        git fetch origin "$branch"
+        git merge --ff-only "origin/$branch"
+        git fetch upstream master
+        git merge --no-edit upstream/master
+        ;;
+    --build-only|--install) ;;
+    *) echo 'Usage: update-musicfox [--build-only|--install]' >&2; exit 2 ;;
+esac
+name=go-musicfox-spectrum
+version="r$(git rev-list --count HEAD).g$(git rev-parse HEAD | cut -c1-12)-1"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/musicfox-packages"
+pkg="$cache/$name-$version-x86_64.pkg.tar.zst"
+if [[ ! -f "$pkg" ]]; then
+    mkdir -p "$cache"
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    cp contrib/mpv-spectrum/PKGBUILD "$tmp/"
+    (cd "$tmp" && MUSICFOX_REPO="$repo" PKGDEST="$cache" PKGEXT=.pkg.tar.zst makepkg)
+fi
+[[ $(pacman -Qp "$pkg") == "$name $version" ]]
+echo "$pkg"
+if [[ ${1:-} == --build-only ]]; then exit 0; fi
+sudo pacman -U --needed "$pkg"
+[[ $(pacman -Q "$name") == "$name $version" ]]
+pacman -Qk "$name"
+[[ $(readlink -f /usr/bin/musicfox) == "/usr/lib/$name/musicfox" ]]
+/usr/bin/musicfox --help >/dev/null
+# Retire only the link and two files created by the previous user installer.
+link="$HOME/.local/bin/musicfox"
+old=$(readlink "$link" || true)
+base="$HOME/.local/lib/go-musicfox"
+if [[ "$old" == "$base/"* && ${old#"$base/"} =~ ^[0-9a-f]{12}/musicfox$ && ! -L ${old%/*} ]]; then
+    unlink "$link"
+    rm -f -- "$old" "${old%/*}/foxtap.so"
+    rmdir --ignore-fail-on-non-empty "${old%/*}"
+fi
+echo "Installed $name $version at /usr/bin/musicfox"

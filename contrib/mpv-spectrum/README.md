@@ -23,17 +23,22 @@ samples to an anonymous shared ring on file descriptor 3. No system audio
 monitor, microphone or CAVA process is needed. Without the plugin or mpv
 LADSPA support, musicfox uses regular mpv playback.
 
-## User installation on Arch Linux
+## Arch Linux installation
 
-Run `./contrib/mpv-spectrum/install.sh` from the checkout. This builds both
-files, runs the playback test, and links `~/.local/bin/musicfox` to the build
-under `~/.local/lib/go-musicfox/<commit>/`. Put `~/.local/bin` first on PATH.
-If the LADSPA header is missing, the installer downloads the Arch package
-listed in the local pacman database and checks its SHA-256 before extraction.
-No system package is replaced.
+Use a clean checkout of the `feature/mpv-spectrum` branch with `origin`
+pointing at the fork and `upstream` at go-musicfox/go-musicfox.
+Install base-devel, Go, Git, mpv, flac and alsa-lib. The build uses the
+system LADSPA header if available, otherwise it extracts the header from
+an Arch package verified against the local pacman database.
 
-For subsequent updates from the fork on the feature branch:
+Run `./contrib/mpv-spectrum/install.sh` from the checkout. Approve replacement
+of go-musicfox-git when pacman asks. Both the binary and plugin are installed
+under `/usr/lib/go-musicfox-spectrum`. The launcher is `/usr/bin/musicfox`.
+The old user installation is retired after package verification.
+Run `rehash` in zsh after migration.
 
-```sh
-git pull --ff-only && ./contrib/mpv-spectrum/install.sh
-```
+Run `update-musicfox` to fast-forward from the fork, merge upstream/master
+locally, build and test an uncached revision, and install with pacman.
+The default checkout is `~/Projects/go-musicfox`. Set `MUSICFOX_REPO` to
+override it. Dirty checkouts and conflicts stop the update. Push merged
+commits separately with `git push origin feature/mpv-spectrum`.
