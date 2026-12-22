@@ -19,7 +19,8 @@ import (
 func rampTrack(t *testing.T, dir string, sign int) string {
 	t.Helper()
 	path := filepath.Join(dir, fmt.Sprintf("%d.wav", sign))
-	const frames = 12 * tapRate
+	// Leave room for mpv and the output device to buffer ahead after the seek.
+	const frames = 15 * tapRate
 	buf := make([]byte, 44+4*frames)
 	copy(buf, "RIFF")
 	copy(buf[8:], "WAVEfmt ")
