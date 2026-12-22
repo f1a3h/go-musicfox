@@ -83,9 +83,16 @@ func NewPlayerFromConfig() Player {
 		if err != nil || !strings.Contains(string(output), "mpv") {
 			panic(fmt.Sprintf("MPV不可用: %v, 输出: %s", err, string(output)))
 		}
-		player = NewMpvPlayer(&MpvConfig{
+		mpv := NewMpvPlayer(&MpvConfig{
 			BinPath: cfg.Player.Mpv.Bin,
 		})
+		player = mpv
+		if mpv.tap != nil {
+			player = struct {
+				Player
+				SpectrumProvider
+			}{mpv, mpv.tap}
+		}
 	case types.DlnaPlayer:
 		if cfg.Player.Dlna.DeviceUrl == "" {
 			panic("缺少DLNA配置: deviceUrl")

@@ -30,6 +30,7 @@ import (
 //   - 事件连接 watch() 独立读取 IPC 事件
 //   - 命令连接 getIPCConn() 缓存复用
 type mpvPlayer struct {
+	tap     mpvTap
 	binPath string
 	cmd     *exec.Cmd // mpv 守护进程
 
@@ -62,6 +63,13 @@ type mpvPlayer struct {
 	loadWDMutex  sync.Mutex    // 保护 loadWDCancel
 }
 
+type mpvTap interface {
+	SpectrumProvider
+	attach(*exec.Cmd)
+	event(string)
+	Close()
+}
+
 // MpvConfig MPV播放器配置
 type MpvConfig struct {
 	BinPath string // MPV可执行文件路径
@@ -92,7 +100,11 @@ func NewMpvPlayer(conf *MpvConfig) *mpvPlayer {
 		songLoadedCh: make(chan struct{}, 1),
 	}
 
+	p.tap = newMPVTap(binPath)
 	if err := p.startDaemon(); err != nil {
+		if p.tap != nil {
+			p.tap.Close()
+		}
 		slog.Error("mpv daemon: 启动守护进程失败", slogx.Error(err))
 		panic(fmt.Sprintf("MPV守护进程启动失败: %v", err))
 	}
@@ -133,6 +145,9 @@ func (p *mpvPlayer) startDaemon() error {
 	}
 
 	p.cmd = exec.Command(p.binPath, args...)
+	if p.tap != nil {
+		p.tap.attach(p.cmd)
+	}
 	slog.Info("mpv daemon: 启动mpv进程",
 		slog.String("bin", p.binPath),
 		slog.Any("args", args),
@@ -399,6 +414,12 @@ func (p *mpvPlayer) watch() {
 			slog.Warn("mpv watch: 订阅 time-pos 失败", slogx.Error(err))
 		}
 
+		if p.tap != nil {
+			for i, name := range []string{"pause", "paused-for-cache"} {
+				fmt.Fprintf(conn, "{\"command\":[\"observe_property\",%d,%q]}\n", i+2, name)
+			}
+		}
+
 		// mpv IPC frames events as newline-delimited JSON. A fixed byte buffer
 		// can split one message across reads; with time-pos subscribed the event
 		// rate is high enough that a split end-file would be missed.
@@ -418,6 +439,9 @@ func (p *mpvPlayer) watch() {
 				continue
 			}
 			readCount++
+			if p.tap != nil {
+				p.tap.event(msg)
+			}
 
 			// time-pos changes several times per second; keep it at debug level
 			// so it does not flood the log file.
@@ -876,6 +900,9 @@ func (p *mpvPlayer) DownVolume() {
 // Close 关闭播放器，发送 quit 命令并等待 mpv 退出
 func (p *mpvPlayer) Close() {
 	p.closeOnce.Do(func() {
+		if p.tap != nil {
+			defer p.tap.Close()
+		}
 		slog.Info("mpv Close: 开始关闭播放器")
 
 		// 停止 timer

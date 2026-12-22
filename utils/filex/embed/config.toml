@@ -81,7 +81,7 @@ energyStereo = true
 # 时间拖尾：仅 ripple 样式在低帧率下叠加子帧残影
 rippleTrail = true
 
-# 实时频谱显示（目前仅支持 osx, beep 播放引擎）
+# 实时频谱显示（支持 osx、beep，以及带 foxtap.so 的 Linux mpv）
 # 调高 main.frameRate 更丝滑
 [main.visualizer]
 # 是否显示实时频谱
